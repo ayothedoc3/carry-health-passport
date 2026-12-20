@@ -137,7 +137,7 @@ function recordsScreen(state) {
   const sorted = [...state.records].sort((a, b) => b.date.localeCompare(a.date));
   for (const r of sorted) {
     frag.append(
-      h("div", { class: "card rec" },
+      h("div", { class: `card rec t-${r.type}` },
         h("div", {}, h("div", { class: "tag" }, TYPES[r.type]), h("h3", {}, r.name)),
         h("button", { class: "danger", "aria-label": `Delete ${r.name}`, onclick: () => { removeRecord(state, r.id); } }, "Delete"),
         h("div", { class: "muted" }, `${niceDate(r.date)} (${ago(r.date)}) · ${r.facility}`),
