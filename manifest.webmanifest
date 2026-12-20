@@ -1,0 +1,10 @@
+{
+  "name": "Carry: your health records, in your pocket",
+  "short_name": "Carry",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f8f5",
+  "theme_color": "#0b6b4d",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
