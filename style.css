@@ -101,6 +101,7 @@ details.add[open] > summary { margin-bottom: 8px; }
 .tile:nth-child(3) { background: var(--yellow-soft); }
 .tile-n { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
 .tile-l { font-size: 12px; color: var(--muted); }
+.tile:nth-child(3) .tile-n { font-size: 16px; padding: 4px 0; }
 .dash-h { margin: 4px 0 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .chip { display: inline-flex; flex-direction: column; background: var(--yellow-soft); border: 1.5px solid var(--yellow); border-radius: 14px; padding: 6px 12px; font-weight: 700; font-size: 15px; line-height: 1.25; }
@@ -108,3 +109,7 @@ details.add[open] > summary { margin-bottom: 8px; }
 .chip-btn { min-height: 40px; padding: 0 14px; font-size: 14px; background: #fff; color: var(--navy); border: 1.5px solid var(--line); }
 .note.demo { display: grid; gap: 8px; }
 .note.demo p { margin: 0; }
+
+.lang { margin-left: auto; width: auto; min-height: 40px; padding: 0 12px; border-radius: 999px; font-weight: 700; border: 2px solid var(--navy); background: #fff; }
+.muted.pad { margin: 12px 0 6px; }
+.brand p { overflow-wrap: anywhere; }

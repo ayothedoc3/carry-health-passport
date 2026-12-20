@@ -27,6 +27,12 @@ Out-of-pocket payments are about 72% of current health spending, so a repeat tes
 - Works offline after the first visit.
 - Summary pages render all text as plain text, so a crafted link cannot run code.
 
+## Languages
+
+English, Yoruba, Hausa and Igbo, switchable from the header on every page (the choice is saved on the phone). Common tests are one tap, and a test saved in one language is still recognised when you check it in another.
+
+The Yoruba, Hausa and Igbo text is a first draft written with AI help. It has NOT been reviewed by native speakers and needs that review before real use. Free text you type (facility, result, notes) is kept as typed.
+
 ## Important limits
 
 - This is a prototype, not medical advice. The "recent enough" windows in `app.js` (for example 14 days for a malaria test) are a general guide chosen for this prototype and have not been clinically validated. The doctor decides.

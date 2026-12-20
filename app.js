@@ -5,26 +5,10 @@ const STORE_KEY = "carry.v1";
 const DAY_MS = 86_400_000;
 const MAX_QR_BYTES = 1800;
 
-// General guide for "recent enough to reuse". A prototype assumption, not clinical guidance.
-const TEST_WINDOWS = {
-  "Malaria test": 14,
-  "Typhoid (Widal) test": 14,
-  "Pregnancy test": 14,
-  "Full blood count": 30,
-  "Fasting blood sugar": 30,
-  "Urinalysis": 30,
-  "Kidney function (urea, creatinine)": 60,
-  "Abdominal ultrasound": 60,
-  "Liver function": 90,
-  "Lipid profile": 90,
-  "HbA1c": 90,
-  "HIV screening": 90,
-  "Chest X-ray": 90,
-  "Hepatitis B surface antigen": 365,
-};
-const DEFAULT_WINDOW = 30;
-const QUICK = [["Malaria test", "lab"], ["Full blood count", "lab"], ["Chest X-ray", "scan"], ["Abdominal ultrasound", "scan"], ["Fasting blood sugar", "lab"], ["Typhoid (Widal) test", "lab"]];
-const TYPES = { lab: "Lab test", scan: "Scan", rx: "Prescription", vacc: "Vaccine", visit: "Clinic visit" };
+import { LANGS, getLang, setLang, t, TESTS, DEFAULT_DAYS, COMMON, testName, testIdFor } from "./i18n.js";
+
+const TYPE_IDS = ["lab", "scan", "rx", "vacc", "visit"];
+const typeLabel = (type) => t(`type_${type}`);
 
 // ---------- helpers ----------
 const view = document.getElementById("view");
@@ -55,24 +39,23 @@ function today() { return new Date().toISOString().slice(0, 10); }
 function daysAgo(iso) { return Math.floor((Date.now() - new Date(iso + "T12:00:00").getTime()) / DAY_MS); }
 function isoDaysBack(n) { return new Date(Date.now() - n * DAY_MS).toISOString().slice(0, 10); }
 function niceDate(iso) {
-  return new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 function ago(iso) {
   const d = daysAgo(iso);
-  if (d <= 0) return "today";
-  if (d === 1) return "1 day ago";
-  if (d < 60) return `${d} days ago`;
-  return `${Math.round(d / 30)} months ago`;
+  if (d <= 0) return t("ago_today");
+  if (d === 1) return t("ago_1");
+  if (d < 60) return t("ago_days", { n: d });
+  return t("ago_months", { n: Math.round(d / 30) });
 }
 
-function windowFor(testName) {
-  const key = Object.keys(TEST_WINDOWS).find((k) => k.toLowerCase() === testName.toLowerCase());
-  return key ? TEST_WINDOWS[key] : DEFAULT_WINDOW;
-}
+function tidOf(r) { return r.tid ?? testIdFor(r.name); }
+function displayName(r) { const id = tidOf(r); return id ? testName(id) : r.name; }
+function windowFor(r) { const id = tidOf(r); return id ? TESTS[id].days : DEFAULT_DAYS; }
 
 // Synthetic patient. Not a real person.
 function sampleState() {
-  const mk = (type, name, back, facility, result) => ({ id: crypto.randomUUID(), type, name, date: isoDaysBack(back), facility, result, photo: null });
+  const mk = (type, name, back, facility, result) => ({ id: crypto.randomUUID(), type, name, tid: testIdFor(name), date: isoDaysBack(back), facility, result, photo: null });
   return {
     name: "Amaka (sample)",
     demo: true,
@@ -116,14 +99,14 @@ function shrinkPhoto(file) {
       URL.revokeObjectURL(img.src);
       resolve(c.toDataURL("image/jpeg", 0.6));
     };
-    img.onerror = () => reject(new Error("That file is not a readable image."));
+    img.onerror = () => reject(new Error(t("err_image")));
     img.src = URL.createObjectURL(file);
   });
 }
 
 // ---------- share link (the data travels inside the link, nothing is uploaded) ----------
 function encodeSummary(name, records) {
-  const payload = { n: name, r: records.map((r) => [r.type, r.name, r.date, r.facility, r.result]) };
+  const payload = { n: name, r: records.map((r) => [r.type, displayName(r), r.date, r.facility, r.result]) };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   let bin = "";
   bytes.forEach((b) => (bin += String.fromCharCode(b)));
@@ -146,24 +129,23 @@ function recordsScreen(state) {
   const frag = h("div");
   if (state.demo) {
     frag.append(h("div", { class: "note demo" },
-      h("p", {}, h("strong", {}, "Sample patient. "), "These are made-up records so you can try Carry. Nothing here is real."),
-      h("button", { class: "ghost", onclick: () => startFresh() }, "Start with my own records"),
+      h("p", {}, h("strong", {}, `${t("demo_title")} `), t("demo_body")),
+      h("button", { class: "ghost", onclick: () => startFresh() }, t("demo_start")),
     ));
   } else {
-    frag.append(h("div", { class: "note" }, "Your records stay on this phone. Nothing is uploaded to any server."));
+    frag.append(h("div", { class: "note" }, t("private_note")));
   }
-  frag.append(h("h2", {}, state.name ? `${state.name}'s passport` : "My passport"));
+  frag.append(h("h2", {}, state.name ? t("passport_of", { name: state.name }) : t("my_passport")));
   if (state.records.length) frag.append(dashboard(state));
 
-  const details = h("details", { class: "card add", open: !state.records.length }, h("summary", {}, "Add a record"), addForm(state));
-  frag.append(details);
+  frag.append(h("details", { class: "card add", open: !state.records.length }, h("summary", {}, t("add_record")), addForm(state)));
 
   if (!state.records.length) {
     frag.append(
       h("div", { class: "card empty" },
-        h("h3", {}, "No records yet"),
-        h("p", { class: "muted" }, "Add your last lab result, scan or prescription above. Or try Carry with a made-up patient."),
-        h("button", { class: "ghost", onclick: () => { loadSample(); } }, "Try with sample patient"),
+        h("h3", {}, t("empty_title")),
+        h("p", { class: "muted" }, t("empty_body")),
+        h("button", { class: "ghost", onclick: () => loadSample() }, t("empty_try")),
       ),
     );
     return frag;
@@ -173,16 +155,16 @@ function recordsScreen(state) {
   for (const r of sorted) {
     frag.append(
       h("div", { class: `card rec t-${r.type}` },
-        h("div", {}, h("div", { class: "tag" }, TYPES[r.type]), h("h3", {}, r.name)),
-        h("button", { class: "danger", "aria-label": `Delete ${r.name}`, onclick: () => { removeRecord(state, r.id); } }, "Delete"),
+        h("div", {}, h("div", { class: "tag" }, typeLabel(r.type)), h("h3", {}, displayName(r))),
+        h("button", { class: "danger", "aria-label": t("delete_named", { name: displayName(r) }), onclick: () => removeRecord(state, r.id) }, t("delete")),
         h("div", { class: "muted" }, `${niceDate(r.date)} (${ago(r.date)}) · ${r.facility}`),
         h("span"),
         r.result ? h("div", { class: "result" }, r.result) : null,
-        r.photo ? h("img", { src: r.photo, alt: `Photo of ${r.name}` }) : null,
+        r.photo ? h("img", { src: r.photo, alt: t("photo_of", { name: displayName(r) }) }) : null,
       ),
     );
   }
-  frag.append(h("button", { class: "ghost", onclick: () => { clearAll(state); } }, "Remove all records from this phone"));
+  frag.append(h("button", { class: "ghost", onclick: () => clearAll() }, t("remove_all")));
   return frag;
 }
 
@@ -190,81 +172,82 @@ function dashboard(state) {
   const tests = state.records.filter((r) => r.type === "lab" || r.type === "scan");
   const latest = new Map();
   for (const r of [...tests].sort((a, b) => b.date.localeCompare(a.date))) {
-    const k = r.name.toLowerCase();
+    const k = tidOf(r) ?? r.name.toLowerCase();
     if (!latest.has(k)) latest.set(k, r);
   }
   const fresh = [...latest.values()]
-    .map((r) => ({ r, left: windowFor(r.name) - daysAgo(r.date) }))
+    .map((r) => ({ r, left: windowFor(r) - daysAgo(r.date) }))
     .filter((x) => x.left >= 0)
     .sort((a, b) => a.left - b.left);
   const newest = [...state.records].sort((a, b) => b.date.localeCompare(a.date))[0];
   const tile = (value, label) => h("div", { class: "tile" }, h("div", { class: "tile-n" }, value), h("div", { class: "tile-l" }, label));
-  const box = h("section", { class: "card dash", "aria-label": "Your dashboard" },
+  const box = h("section", { class: "card dash" },
     h("div", { class: "tiles" },
-      tile(String(state.records.length), "records saved"),
-      tile(String(fresh.length), "results still fresh"),
-      tile(newest ? ago(newest.date) : "-", "last record"),
+      tile(String(state.records.length), t("tile_records")),
+      tile(String(fresh.length), t("tile_fresh")),
+      tile(newest ? ago(newest.date) : "-", t("tile_last")),
     ),
   );
   if (fresh.length) {
     box.append(
-      h("h3", { class: "dash-h" }, "Do not pay again yet"),
-      h("p", { class: "muted" }, "You already have a recent result for these. Show it to the doctor first."),
+      h("h3", { class: "dash-h" }, t("dash_hold")),
+      h("p", { class: "muted" }, t("dash_hold_sub")),
       h("div", { class: "chips" }, fresh.map(({ r, left }) =>
-        h("span", { class: "chip" }, `${r.name}`, h("small", {}, left === 0 ? "last day" : `${left} days left`)))),
+        h("span", { class: "chip" }, displayName(r), h("small", {}, left === 0 ? t("last_day") : t("days_left", { n: left })))),
+      ),
     );
   } else {
-    box.append(h("p", { class: "muted" }, "No recent test results. Add one after you test."));
+    box.append(h("p", { class: "muted" }, t("dash_none")));
   }
   return box;
 }
 
 function addForm(state) {
-  const name = h("input", { id: "f-name", list: "test-list", placeholder: "e.g. Malaria test", required: true, autocomplete: "off" });
-  const list = h("datalist", { id: "test-list" }, Object.keys(TEST_WINDOWS).map((t) => h("option", { value: t })));
-  const type = h("select", { id: "f-type" }, Object.entries(TYPES).map(([v, l]) => h("option", { value: v }, l)));
-  const date = h("input", { id: "f-date", type: "date", value: today(), max: today(), required: true });
-  const facility = h("input", { id: "f-fac", placeholder: "e.g. Lagos General Hospital", required: true });
-  const result = h("textarea", { id: "f-res", rows: "2", placeholder: "e.g. Positive. Treated with ACT." });
+  const name = h("input", { id: "f-name", placeholder: t("ph_name"), autocomplete: "off" });
+  const type = h("select", { id: "f-type" }, TYPE_IDS.map((v) => h("option", { value: v }, typeLabel(v))));
+  const date = h("input", { id: "f-date", type: "date", value: today(), max: today() });
+  const facility = h("input", { id: "f-fac", placeholder: t("ph_where") });
+  const result = h("textarea", { id: "f-res", rows: "2", placeholder: t("ph_result") });
   const photo = h("input", { id: "f-photo", type: "file", accept: "image/*" });
   const error = h("p", { class: "err", hidden: true, role: "alert" });
 
   const form = h("form", { novalidate: true },
-    h("p", { class: "muted" }, "Quick add:"),
-    h("div", { class: "chips" }, QUICK.map(([label, t]) => h("button", { type: "button", class: "chip-btn", onclick: () => { type.value = t; name.value = label; name.focus(); } }, label))),
-    h("label", { for: "f-type" }, "What is it?"), type,
-    h("label", { for: "f-name" }, "Name"), name, list,
+    h("p", { class: "muted" }, t("quick_add")),
+    h("div", { class: "chips" }, COMMON.map((id) =>
+      h("button", { type: "button", class: "chip-btn", onclick: () => { type.value = TESTS[id].type; name.value = testName(id); name.focus(); } }, testName(id)))),
+    h("label", { for: "f-type" }, t("f_what")), type,
+    h("label", { for: "f-name" }, t("f_name")), name,
     h("div", { class: "row" },
-      h("div", {}, h("label", { for: "f-date" }, "Date"), date),
-      h("div", {}, h("label", { for: "f-fac" }, "Where"), facility),
+      h("div", {}, h("label", { for: "f-date" }, t("f_date")), date),
+      h("div", {}, h("label", { for: "f-fac" }, t("f_where")), facility),
     ),
-    h("label", { for: "f-res" }, "Result or notes (optional)"), result,
-    h("label", { for: "f-photo" }, "Photo of the paper (optional, stays on this phone)"), photo,
+    h("label", { for: "f-res" }, t("f_result")), result,
+    h("label", { for: "f-photo" }, t("f_photo")), photo,
     error,
     h("p"),
-    h("button", { type: "submit" }, "Save record"),
+    h("button", { type: "submit" }, t("f_save")),
   );
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     error.hidden = true;
     try {
-      if (!name.value.trim() || !facility.value.trim() || !date.value) throw new Error("Please fill in the name, date and where.");
-      const rec = {
+      if (!name.value.trim() || !facility.value.trim() || !date.value) throw new Error(t("err_fill"));
+      state.records.push({
         id: crypto.randomUUID(),
         type: type.value,
         name: name.value.trim(),
+        tid: testIdFor(name.value),
         date: date.value,
         facility: facility.value.trim(),
         result: result.value.trim(),
         photo: photo.files[0] ? await shrinkPhoto(photo.files[0]) : null,
-      };
-      state.records.push(rec);
+      });
       save(state);
-      toast("Saved on this phone");
+      toast(t("saved_toast"));
       render();
     } catch (err) {
-      error.textContent = err.name === "QuotaExceededError" ? "This phone has no space left for photos. Remove a photo and try again." : err.message;
+      error.textContent = err.name === "QuotaExceededError" ? t("err_quota") : err.message;
       error.hidden = false;
     }
   });
@@ -276,18 +259,18 @@ function removeRecord(state, id) {
   save(state);
   render();
 }
-function clearAll(state) {
-  if (!confirm("Remove every record from this phone? This cannot be undone.")) return;
+function clearAll() {
+  if (!confirm(t("confirm_remove_all"))) return;
   save({ name: "", demo: false, records: [] });
   render();
 }
 function loadSample() {
   save(sampleState());
-  toast("Sample patient loaded. Synthetic data.");
+  toast(t("sample_loaded"));
   render();
 }
 function startFresh() {
-  if (!confirm("Clear the sample patient and start your own passport?")) return;
+  if (!confirm(t("confirm_fresh"))) return;
   save({ name: "", demo: false, records: [] });
   render();
 }
@@ -295,43 +278,42 @@ function startFresh() {
 function checkScreen(state) {
   const frag = h("div");
   const out = h("div", { "aria-live": "polite" });
-  const pick = h("input", { id: "c-test", list: "check-list", placeholder: "Type or choose the test", autocomplete: "off" });
-  const list = h("datalist", { id: "check-list" }, Object.keys(TEST_WINDOWS).map((t) => h("option", { value: t })));
+  const pick = h("input", { id: "c-test", placeholder: t("check_ph"), autocomplete: "off" });
 
   function run() {
     out.replaceChildren();
     const q = pick.value.trim().toLowerCase();
     if (!q) return;
+    const id = testIdFor(pick.value);
     const matches = state.records
-      .filter((r) => r.type !== "rx" && r.name.toLowerCase().includes(q))
+      .filter((r) => r.type !== "rx" && (id ? tidOf(r) === id : displayName(r).toLowerCase().includes(q)))
       .sort((a, b) => b.date.localeCompare(a.date));
     if (!matches.length) {
-      out.append(h("div", { class: "card" },
-        h("h3", {}, "No result on this phone"),
-        h("p", {}, "Carry has no record of this test. If you did it before, ask the place that did it for the paper or a photo, then add it here."),
-      ));
+      out.append(h("div", { class: "card" }, h("h3", {}, t("no_result_title")), h("p", {}, t("no_result_body"))));
       return;
     }
     const last = matches[0];
-    const windowDays = windowFor(last.name);
-    const age = daysAgo(last.date);
-    const recent = age <= windowDays;
+    const windowDays = windowFor(last);
+    const recent = daysAgo(last.date) <= windowDays;
     out.append(h("div", { class: `card ${recent ? "warn" : "ok"}` },
-      h("h3", {}, recent ? "Stop. You already have a recent result." : "Your last result is older."),
-      h("p", {}, `${last.name}: ${niceDate(last.date)} (${ago(last.date)}) at ${last.facility}.`),
-      last.result ? h("p", {}, `Result: ${last.result}`) : null,
-      h("p", {}, recent
-        ? `Tests like this are often not repeated within about ${windowDays} days. Show this result to the doctor and ask if a repeat is really needed before you pay.`
-        : `It is more than about ${windowDays} days old, so a new test may be reasonable. Ask the doctor.`),
-      h("p", { class: "muted" }, "General guide only. Your doctor decides."),
+      h("h3", {}, recent ? t("stop_title") : t("older_title")),
+      h("p", {}, t("line_found", { name: displayName(last), date: niceDate(last.date), ago: ago(last.date), where: last.facility })),
+      last.result ? h("p", {}, t("result_prefix", { r: last.result })) : null,
+      h("p", {}, recent ? t("advice_recent", { n: windowDays }) : t("advice_old", { n: windowDays })),
+      h("p", { class: "muted" }, t("guide_only")),
     ));
   }
   pick.addEventListener("input", run);
 
   frag.append(
-    h("h2", {}, "Before you pay for a test"),
-    h("p", { class: "muted" }, "Many people pay twice because an old result cannot be found. Check here first."),
-    h("div", { class: "card" }, h("label", { for: "c-test" }, "Which test did the clinic ask for?"), pick, list),
+    h("h2", {}, t("check_title")),
+    h("p", { class: "muted" }, t("check_sub")),
+    h("div", { class: "card" },
+      h("label", { for: "c-test" }, t("check_label")), pick,
+      h("p", { class: "muted pad" }, t("check_common")),
+      h("div", { class: "chips" }, COMMON.map((id) =>
+        h("button", { type: "button", class: "chip-btn", onclick: () => { pick.value = testName(id); run(); } }, testName(id)))),
+    ),
     out,
   );
   return frag;
@@ -339,59 +321,56 @@ function checkScreen(state) {
 
 function shareScreen(state) {
   const frag = h("div");
-  frag.append(
-    h("h2", {}, "Share with a clinic"),
-    h("p", { class: "muted" }, "Make a one-page summary the next doctor can open with a phone camera. Photos are never included."),
-  );
+  frag.append(h("h2", {}, t("share_title")), h("p", { class: "muted" }, t("share_sub")));
   if (!state.records.length) {
-    frag.append(h("div", { class: "card" }, "Add at least one record first."));
+    frag.append(h("div", { class: "card" }, t("share_need")));
     return frag;
   }
   const sorted = [...state.records].sort((a, b) => b.date.localeCompare(a.date));
   const checks = new Map();
-  const nameIn = h("input", { id: "s-name", value: state.name, placeholder: "Your name" });
-  const box = h("div", { class: "card" }, h("h3", {}, "Choose what to share"));
+  const nameIn = h("input", { id: "s-name", value: state.name, placeholder: t("share_name_ph") });
+  const box = h("div", { class: "card" }, h("h3", {}, t("share_choose")));
   for (const r of sorted) {
     const cb = h("input", { type: "checkbox", id: `s-${r.id}`, checked: true });
     checks.set(r.id, cb);
-    box.append(h("div", { class: "pick" }, cb, h("label", { for: `s-${r.id}` }, `${r.name} · ${niceDate(r.date)}`)));
+    box.append(h("div", { class: "pick" }, cb, h("label", { for: `s-${r.id}` }, `${displayName(r)} · ${niceDate(r.date)}`)));
   }
   const out = h("div", { "aria-live": "polite" });
-  const go = h("button", { type: "button" }, "Make summary");
+  const go = h("button", { type: "button" }, t("share_make"));
   go.addEventListener("click", () => {
     out.replaceChildren();
     try {
       const name = nameIn.value.trim();
-      if (!name) throw new Error("Please type your name.");
+      if (!name) throw new Error(t("err_name"));
       const chosen = sorted.filter((r) => checks.get(r.id).checked);
-      if (!chosen.length) throw new Error("Choose at least one record.");
+      if (!chosen.length) throw new Error(t("err_choose"));
       state.name = name;
       save(state);
       const code = encodeSummary(name, chosen);
-      if (code.length > MAX_QR_BYTES) throw new Error("Too many records for one QR code. Untick a few and try again.");
+      if (code.length > MAX_QR_BYTES) throw new Error(t("err_toomany"));
       const url = summaryUrl(code);
       const qr = qrcode(0, "L");
       qr.addData(url);
       qr.make();
       const qrBox = h("div", { class: "qr" });
       qrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); // library output, no user text
-      const wa = h("a", { class: "btn wa", href: `https://wa.me/?text=${encodeURIComponent(`Health summary for ${name} (shared with Carry): ${url}`)}`, target: "_blank", rel: "noopener" }, "Send on WhatsApp");
-      const copy = h("button", { class: "ghost", type: "button" }, "Copy link");
-      copy.addEventListener("click", async () => { await navigator.clipboard.writeText(url); toast("Link copied"); });
-      const open = h("a", { class: "btn ghost", href: url }, "Preview what the doctor sees");
+      const wa = h("a", { class: "btn wa", href: `https://wa.me/?text=${encodeURIComponent(t("wa_text", { name, url }))}`, target: "_blank", rel: "noopener" }, t("wa_btn"));
+      const copy = h("button", { class: "ghost", type: "button" }, t("copy_btn"));
+      copy.addEventListener("click", async () => { await navigator.clipboard.writeText(url); toast(t("copied")); });
+      const open = h("a", { class: "btn ghost", href: url }, t("preview_btn"));
       out.append(h("div", { class: "card", id: "s-ready" },
-        h("h3", {}, "Ready. Let the doctor scan this."),
+        h("h3", {}, t("ready_title")),
         qrBox,
         h("p"),
         h("div", { class: "row" }, wa, copy, open),
-        h("p", { class: "muted" }, "Anyone with this link or code can read the summary. Share it only with people you trust."),
+        h("p", { class: "muted" }, t("share_warn")),
       ));
       document.getElementById("s-ready").scrollIntoView({ block: "start" });
     } catch (e) {
       out.append(h("div", { class: "card err", role: "alert" }, e.message));
     }
   });
-  frag.append(h("div", { class: "card" }, h("label", { for: "s-name" }, "Name on the summary"), nameIn), box, go, h("p"), out);
+  frag.append(h("div", { class: "card" }, h("label", { for: "s-name" }, t("share_name_label")), nameIn), box, go, h("p"), out);
   return frag;
 }
 
@@ -402,32 +381,49 @@ function summaryScreen(code) {
     const s = decodeSummary(code);
     const rows = s.records.sort((a, b) => String(b.date).localeCompare(String(a.date)));
     frag.append(
-      h("div", { class: "note" }, "Shared by the patient using Carry. This is the patient's own copy. It has not been verified by a facility."),
-      h("h2", {}, `Health summary: ${s.name}`),
+      h("div", { class: "note" }, t("sum_note")),
+      h("h2", {}, t("sum_title", { name: s.name })),
       h("div", { class: "card" },
         h("table", {},
-          h("thead", {}, h("tr", {}, ["Date", "Item", "Where", "Result"].map((t) => h("th", {}, t)))),
+          h("thead", {}, h("tr", {}, ["th_date", "th_item", "th_where", "th_result"].map((k) => h("th", {}, t(k))))),
           h("tbody", {}, rows.map((r) => h("tr", {},
             h("td", {}, /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? niceDate(r.date) : String(r.date)),
-            h("td", {}, `${TYPES[r.type] ?? "Item"}: ${r.name}`),
+            h("td", {}, `${TYPE_IDS.includes(r.type) ? typeLabel(r.type) : t("type_item")}: ${r.name}`),
             h("td", {}, r.facility),
             h("td", {}, r.result || "-"),
           ))),
         ),
       ),
       h("div", { class: "row noprint" },
-        h("button", { onclick: () => window.print() }, "Print or save as PDF"),
-        h("a", { class: "btn ghost", href: "#/records" }, "Open Carry"),
+        h("button", { onclick: () => window.print() }, t("print_btn")),
+        h("a", { class: "btn ghost", href: "#/records" }, t("open_carry")),
       ),
     );
   } catch (e) {
-    frag.append(h("div", { class: "card err", role: "alert" }, "This summary link is damaged or incomplete. Ask the patient to share it again."));
+    frag.append(h("div", { class: "card err", role: "alert" }, t("sum_damaged")));
   }
   return frag;
 }
 
+// ---------- chrome: language switcher, titles, tabs ----------
+function renderChrome() {
+  const lang = getLang();
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  document.getElementById("tagline").textContent = t("tagline");
+  document.querySelectorAll("#tabs a").forEach((a) => { a.textContent = t(`tab_${a.dataset.tab}`); });
+  const sel = document.getElementById("lang");
+  sel.setAttribute("aria-label", t("lang_label"));
+  if (!sel.options.length) {
+    for (const [code, label] of Object.entries(LANGS)) sel.append(h("option", { value: code }, label));
+    sel.addEventListener("change", () => { setLang(sel.value); render(); });
+  }
+  sel.value = lang;
+}
+
 // ---------- router ----------
 function render() {
+  renderChrome();
   const state = load();
   const hash = location.hash || "#/records";
   document.body.classList.remove("summary");
