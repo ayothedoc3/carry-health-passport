@@ -1,5 +1,5 @@
 // Cache the app shell so Carry opens with no network.
-const CACHE = "carry-shell-v3";
+const CACHE = "carry-shell-v4";
 const SHELL = ["./", "index.html", "style.css", "app.js", "vendor/qrcode.js", "manifest.webmanifest", "icons/icon.svg"];
 
 self.addEventListener("install", (e) => {

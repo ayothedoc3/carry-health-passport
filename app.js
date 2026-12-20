@@ -23,7 +23,8 @@ const TEST_WINDOWS = {
   "Hepatitis B surface antigen": 365,
 };
 const DEFAULT_WINDOW = 30;
-const TYPES = { lab: "Lab test", scan: "Scan", rx: "Prescription", visit: "Clinic visit" };
+const QUICK = [["Malaria test", "lab"], ["Full blood count", "lab"], ["Chest X-ray", "scan"], ["Abdominal ultrasound", "scan"], ["Fasting blood sugar", "lab"], ["Typhoid (Widal) test", "lab"]];
+const TYPES = { lab: "Lab test", scan: "Scan", rx: "Prescription", vacc: "Vaccine", visit: "Clinic visit" };
 
 // ---------- helpers ----------
 const view = document.getElementById("view");
@@ -64,10 +65,38 @@ function ago(iso) {
   return `${Math.round(d / 30)} months ago`;
 }
 
+function windowFor(testName) {
+  const key = Object.keys(TEST_WINDOWS).find((k) => k.toLowerCase() === testName.toLowerCase());
+  return key ? TEST_WINDOWS[key] : DEFAULT_WINDOW;
+}
+
+// Synthetic patient. Not a real person.
+function sampleState() {
+  const mk = (type, name, back, facility, result) => ({ id: crypto.randomUUID(), type, name, date: isoDaysBack(back), facility, result, photo: null });
+  return {
+    name: "Amaka (sample)",
+    demo: true,
+    records: [
+      mk("lab", "Malaria test", 9, "Ikeja Primary Health Centre", "Positive. Treated with ACT."),
+      mk("lab", "Full blood count", 40, "Ikeja Primary Health Centre", "Haemoglobin 10.8 g/dL (mildly low)."),
+      mk("scan", "Chest X-ray", 20, "Lagos General Hospital", "No active disease reported."),
+      mk("rx", "Ferrous sulphate", 38, "Ikeja Primary Health Centre", "200 mg twice daily for 3 months."),
+      mk("lab", "Lipid profile", 200, "Ikeja Primary Health Centre", "Total cholesterol 4.9 mmol/L."),
+      mk("lab", "Hepatitis B surface antigen", 330, "Surulere Medical Laboratory", "Negative."),
+      mk("vacc", "Hepatitis B vaccine, dose 2", 150, "Ikeja Primary Health Centre", "Dose 3 due in 6 months."),
+      mk("visit", "General check-up", 12, "Ikeja Primary Health Centre", "Advised rest and fluids. Review in 2 weeks."),
+    ],
+  };
+}
+
 // ---------- storage ----------
 function load() {
   const raw = localStorage.getItem(STORE_KEY);
-  if (!raw) return { name: "", records: [] };
+  if (!raw) {
+    const seeded = sampleState();
+    save(seeded);
+    return seeded;
+  }
   return JSON.parse(raw);
 }
 function save(state) {
@@ -115,10 +144,16 @@ function summaryUrl(code) {
 // ---------- screens ----------
 function recordsScreen(state) {
   const frag = h("div");
-  frag.append(
-    h("div", { class: "note" }, "Your records stay on this phone. Nothing is uploaded to any server."),
-    h("h2", {}, state.name ? `${state.name}'s records` : "My records"),
-  );
+  if (state.demo) {
+    frag.append(h("div", { class: "note demo" },
+      h("p", {}, h("strong", {}, "Sample patient. "), "These are made-up records so you can try Carry. Nothing here is real."),
+      h("button", { class: "ghost", onclick: () => startFresh() }, "Start with my own records"),
+    ));
+  } else {
+    frag.append(h("div", { class: "note" }, "Your records stay on this phone. Nothing is uploaded to any server."));
+  }
+  frag.append(h("h2", {}, state.name ? `${state.name}'s passport` : "My passport"));
+  if (state.records.length) frag.append(dashboard(state));
 
   const details = h("details", { class: "card add", open: !state.records.length }, h("summary", {}, "Add a record"), addForm(state));
   frag.append(details);
@@ -128,7 +163,7 @@ function recordsScreen(state) {
       h("div", { class: "card empty" },
         h("h3", {}, "No records yet"),
         h("p", { class: "muted" }, "Add your last lab result, scan or prescription above. Or try Carry with a made-up patient."),
-        h("button", { class: "ghost", onclick: () => { loadSample(state); } }, "Try with sample patient"),
+        h("button", { class: "ghost", onclick: () => { loadSample(); } }, "Try with sample patient"),
       ),
     );
     return frag;
@@ -151,6 +186,39 @@ function recordsScreen(state) {
   return frag;
 }
 
+function dashboard(state) {
+  const tests = state.records.filter((r) => r.type === "lab" || r.type === "scan");
+  const latest = new Map();
+  for (const r of [...tests].sort((a, b) => b.date.localeCompare(a.date))) {
+    const k = r.name.toLowerCase();
+    if (!latest.has(k)) latest.set(k, r);
+  }
+  const fresh = [...latest.values()]
+    .map((r) => ({ r, left: windowFor(r.name) - daysAgo(r.date) }))
+    .filter((x) => x.left >= 0)
+    .sort((a, b) => a.left - b.left);
+  const newest = [...state.records].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const tile = (value, label) => h("div", { class: "tile" }, h("div", { class: "tile-n" }, value), h("div", { class: "tile-l" }, label));
+  const box = h("section", { class: "card dash", "aria-label": "Your dashboard" },
+    h("div", { class: "tiles" },
+      tile(String(state.records.length), "records saved"),
+      tile(String(fresh.length), "results still fresh"),
+      tile(newest ? ago(newest.date) : "-", "last record"),
+    ),
+  );
+  if (fresh.length) {
+    box.append(
+      h("h3", { class: "dash-h" }, "Do not pay again yet"),
+      h("p", { class: "muted" }, "You already have a recent result for these. Show it to the doctor first."),
+      h("div", { class: "chips" }, fresh.map(({ r, left }) =>
+        h("span", { class: "chip" }, `${r.name}`, h("small", {}, left === 0 ? "last day" : `${left} days left`)))),
+    );
+  } else {
+    box.append(h("p", { class: "muted" }, "No recent test results. Add one after you test."));
+  }
+  return box;
+}
+
 function addForm(state) {
   const name = h("input", { id: "f-name", list: "test-list", placeholder: "e.g. Malaria test", required: true, autocomplete: "off" });
   const list = h("datalist", { id: "test-list" }, Object.keys(TEST_WINDOWS).map((t) => h("option", { value: t })));
@@ -162,6 +230,8 @@ function addForm(state) {
   const error = h("p", { class: "err", hidden: true, role: "alert" });
 
   const form = h("form", { novalidate: true },
+    h("p", { class: "muted" }, "Quick add:"),
+    h("div", { class: "chips" }, QUICK.map(([label, t]) => h("button", { type: "button", class: "chip-btn", onclick: () => { type.value = t; name.value = label; name.focus(); } }, label))),
     h("label", { for: "f-type" }, "What is it?"), type,
     h("label", { for: "f-name" }, "Name"), name, list,
     h("div", { class: "row" },
@@ -208,22 +278,17 @@ function removeRecord(state, id) {
 }
 function clearAll(state) {
   if (!confirm("Remove every record from this phone? This cannot be undone.")) return;
-  save({ name: "", records: [] });
+  save({ name: "", demo: false, records: [] });
   render();
 }
-function loadSample(state) {
-  // Synthetic patient. Not a real person.
-  state.name = "Amaka (sample)";
-  const mk = (type, name, back, facility, result) => ({ id: crypto.randomUUID(), type, name, date: isoDaysBack(back), facility, result, photo: null });
-  state.records = [
-    mk("lab", "Malaria test", 9, "Ikeja Primary Health Centre", "Positive. Treated with ACT."),
-    mk("lab", "Full blood count", 40, "Ikeja Primary Health Centre", "Haemoglobin 10.8 g/dL (mildly low)."),
-    mk("scan", "Chest X-ray", 20, "Lagos General Hospital", "No active disease reported."),
-    mk("rx", "Ferrous sulphate", 38, "Ikeja Primary Health Centre", "200 mg twice daily for 3 months."),
-    mk("lab", "Lipid profile", 200, "Ikeja Primary Health Centre", "Total cholesterol 4.9 mmol/L."),
-  ];
-  save(state);
+function loadSample() {
+  save(sampleState());
   toast("Sample patient loaded. Synthetic data.");
+  render();
+}
+function startFresh() {
+  if (!confirm("Clear the sample patient and start your own passport?")) return;
+  save({ name: "", demo: false, records: [] });
   render();
 }
 
@@ -248,8 +313,7 @@ function checkScreen(state) {
       return;
     }
     const last = matches[0];
-    const key = Object.keys(TEST_WINDOWS).find((k) => k.toLowerCase() === last.name.toLowerCase());
-    const windowDays = key ? TEST_WINDOWS[key] : DEFAULT_WINDOW;
+    const windowDays = windowFor(last.name);
     const age = daysAgo(last.date);
     const recent = age <= windowDays;
     out.append(h("div", { class: `card ${recent ? "warn" : "ok"}` },

@@ -93,3 +93,18 @@ details.add[open] > summary { margin-bottom: 8px; }
   body { background: #fff; color: #000; }
   .card { border: 1px solid #999; box-shadow: none; }
 }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.tile { background: #f7f4fa; border-radius: 16px; padding: 10px 8px; text-align: center; }
+.tile:nth-child(1) { background: var(--pink-soft); }
+.tile:nth-child(2) { background: var(--teal-soft); }
+.tile:nth-child(3) { background: var(--yellow-soft); }
+.tile-n { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+.tile-l { font-size: 12px; color: var(--muted); }
+.dash-h { margin: 4px 0 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.chip { display: inline-flex; flex-direction: column; background: var(--yellow-soft); border: 1.5px solid var(--yellow); border-radius: 14px; padding: 6px 12px; font-weight: 700; font-size: 15px; line-height: 1.25; }
+.chip small { font-weight: 500; color: #8a5a00; font-size: 12px; }
+.chip-btn { min-height: 40px; padding: 0 14px; font-size: 14px; background: #fff; color: var(--navy); border: 1.5px solid var(--line); }
+.note.demo { display: grid; gap: 8px; }
+.note.demo p { margin: 0; }
